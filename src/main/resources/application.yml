@@ -1,0 +1,59 @@
+# ═══ SmartKB v1 配置 ═══
+#
+# 三个密钥不在这个文件里，在操作系统的环境变量里（推仓库前挪出来的，2026-12-10）：
+#   ZHIPU_API_KEY         智谱的 key（聊天模型和向量化共用）
+#   SMARTKB_DB_PASSWORD   MySQL 密码
+#   SMARTKB_JWT_SECRET    令牌签名密钥（至少 32 个字符）
+# 下面写成 ${名字} 的地方，启动时 Spring 会去环境变量里取；没配就启动失败，报 Could not resolve placeholder
+
+server:
+  port: 8090   # 新项目新端口，和 8080/8081 都不撞
+
+spring:
+  application:
+    name: smartkb
+  # 关掉 Spring 自动生成的"开发密码"（启动日志里那句 generated password）：我们用令牌登录，用不到它
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+  servlet:
+    multipart:
+      max-file-size: 10MB                 # 上传文档的大小上限
+      max-request-size: 10MB
+  # MySQL（Day31 的 userdb 旁边建个新库 smartkb，建库语句见 docs）
+  datasource:
+    url: jdbc:mysql://localhost:3306/smartkb?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+    username: root
+    password: ${SMARTKB_DB_PASSWORD}        # 从环境变量读，值不进仓库
+  jpa:
+    hibernate:
+      ddl-auto: update         # 实体类变了自动改表结构（开发期方便，生产要关）
+
+# ═══ LangChain4j（Day42 同款，starter 自动造 ChatModel/EmbeddingModel Bean）═══
+langchain4j:
+  open-ai:
+    chat-model:
+      base-url: https://open.bigmodel.cn/api/paas/v4
+      api-key: ${ZHIPU_API_KEY}             # 从环境变量读，值不进仓库
+      model-name: glm-4-flash
+    embedding-model:
+      base-url: https://open.bigmodel.cn/api/paas/v4
+      api-key: ${ZHIPU_API_KEY}             # 从环境变量读，值不进仓库
+      model-name: embedding-3
+
+# ═══ 自定义配置 ═══
+smartkb:
+  # 向量库持久化文件（重启不丢知识）
+  store-path: D:/CODE/javalearn/SmartKB/data/vector-store.json
+  # 检索参数（Day39 的 topK 和 minScore，做成配置随时调）
+  rag:
+    max-results: 4
+    min-score: 0.6
+  # 切块参数（一个块多大，v1 固定切法，v2 调优）
+  chunk:
+    size: 300        # 每块约 300 字符
+    overlap: 50      # 相邻块重叠 50 字——块边缘的句子不被拦腰截断
+  # 登录令牌（JWT）的设置，JwtService 读这里
+  jwt:
+    secret: ${SMARTKB_JWT_SECRET}           # 签名密钥：从环境变量读（至少 32 个字符），值不进仓库
+    expire-minutes: 1440         # 令牌有效期：1440 分钟 = 24 小时
+  
