@@ -81,7 +81,7 @@
 - 启动日志里 Spring 自动生成的开发密码警告已消失（`application.yml` 里关掉了 `UserDetailsServiceAutoConfiguration`）。
 - `PROJECT-GUIDE.md` 已按现状重写。
 - `JwtAuthFilter.extractToken` 已手写完成（2026-12-08。第一版有两处错：用 `!=` 比较字符串内容，并把 `substring(6)` 当成了"前 6 个字符"；改用 `equals` 和 `substring(0, 6)` 后 8 种输入全部正确）。
-- 待办：旧数据登录后重新上传。
+- 待办：旧数据登录后重新上传。（12-08 已重新上传；12-10 清掉了旧的 4 条向量）
 
 ### 新增和改动
 
@@ -114,6 +114,8 @@
 - `application.yml` 里的三个值（智谱 key、MySQL 密码、JWT 签名密钥）换成 `${名字}` 占位符，值存在操作系统环境变量里。
 - 新建 `.gitignore`：`target/`、`.idea/`、`data/`、`*.log` 不进仓库。
 - v1 代码全部过完一遍（令牌过滤器、`Authentication auth` 参数、按用户过滤、统一异常处理）。
+- 推上 GitHub：https://github.com/littlefucker/smartKB（Public，main 分支）。
+- 清掉向量库里 4 条没有 `owner` 的旧向量（登录前上传的）。用 LangChain4j 自己的 `InMemoryEmbeddingStore.fromFile` 加载清理后的文件验证过：共 2 条、按 owner 过滤正确。原文件备份在 `data/vector-store.json.bak`（不入库），确认无误后可删。
 
 ### 决策记录（面试讲这个）
 
@@ -124,3 +126,4 @@
 ### 排查记录
 
 - 在临时副本里验证：不配环境变量 → `Could not resolve placeholder 'ZHIPU_API_KEY'`，启动失败；配了 → 正常启动，接口行为和原来一致。
+- 清理向量库时用 Java 直接调库核对，拆 jar 发现三件事：`InMemoryEmbeddingStore` 的序列化用的是 Jackson（`loadCodec`），不是 Gson；`Embedding.from(...)` 只收 `float[]`；`minScore(...)` 收 `Double`，要写 `0.0` 不能写 `0`。
