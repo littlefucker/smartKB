@@ -46,26 +46,32 @@ public class RagService {
 
     /** 问答主流程：问一句，答一句（检索命中与否都给用户明确回应） */
     public String ask(String question, String username) {
+        // ① 检索：只在"上传者 = 当前用户"的块里找（2026-12-11 抽成了 search 方法，v2 的工具也走这里）
+        List<EmbeddingMatch<TextSegment>> matches = search(question, username);
+
+        // ② 库里没有像的：老实说不知道（Day40 练习3 的防瞎编——不发请求，省 token）
+        if (matches.isEmpty()) {
+            return "知识库里没有找到相关内容，我回答不了这个问题。（先上传相关文档试试？）";
+        }
+
+        // ③ 拼卷面 + 生成回答
+        String prompt = buildPrompt(question, matches);
+        return chatModel.chat(prompt);
+    }
+
+    /** 在"上传者 = username"的块里找和 query 最像的几块（v1 的 ask 和 v2 的工具共用） */
+    public List<EmbeddingMatch<TextSegment>> search(String query, String username) {
         // ① 拿共享仓库（DocumentService 启动时从文件加载的那个）
         EmbeddingStore<TextSegment> store = documentService.getStore();
 
         // ② 问题变向量 + 检索 topK（参数从 yml 来）
-        Embedding queryVec = embeddingModel.embed(question).content();
-        List<EmbeddingMatch<TextSegment>> matches = store.search(EmbeddingSearchRequest.builder()
+        Embedding queryVec = embeddingModel.embed(query).content();
+        return store.search(EmbeddingSearchRequest.builder()
                 .queryEmbedding(queryVec)
                 .maxResults(maxResults)
                 .minScore(minScore)
                 .filter(metadataKey("owner").isEqualTo(username))   // 只在"上传者 = 当前用户"的块里找
                 .build()).matches();
-
-        // ③ 库里没有像的：老实说不知道（Day40 练习3 的防瞎编——不发请求，省 token）
-        if (matches.isEmpty()) {
-            return "知识库里没有找到相关内容，我回答不了这个问题。（先上传相关文档试试？）";
-        }
-
-        // ④ 拼卷面 + 生成回答
-        String prompt = buildPrompt(question, matches);
-        return chatModel.chat(prompt);
     }
 
     /*
@@ -89,15 +95,23 @@ public class RagService {
         // ① 卷面开头：考试要求
         String prompt = "请只根据下面的资料回答问题，资料里没有的就回答“不知道”。\n";
 
-        // ② 循环：每条命中拼成一行"资料n（来自 文件名）：原文"
+        // ② 资料：一行一条（拼法和 v2 工具的返回共用 formatMatches，2026-12-14 抽出来的）
+        prompt = prompt + formatMatches(matches);
+
+        // ③ 卷面结尾：问题
+        prompt = prompt + "问题：" + question;
+        return prompt;
+    }
+
+    /** 把命中的块拼成"资料n（来自 文件名）：原文"，一行一条（v1 的卷面和 v2 的工具返回共用这个格式；public 是因为 agent 包也在用） */
+    public static String formatMatches(List<EmbeddingMatch<TextSegment>> matches) {
+        String result = "";
         for (int i = 0; i < matches.size(); i++) {
             TextSegment segment = matches.get(i).embedded();                  // 打开包裹
             String text = segment.text();                                      // 抽出信纸（原文）
             String filename = segment.metadata().getString("filename");        // 包裹上的寄件人（来源）
-            prompt = prompt + "资料" + (i + 1) + "（来自 " + filename + "）：" + text + "\n";
+            result = result + "资料" + (i + 1) + "（来自 " + filename + "）：" + text + "\n";
         }
-        // ③ 卷面结尾：问题
-        prompt = prompt + "问题：" + question;
-        return prompt;
+        return result;
     }
 }
